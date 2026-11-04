@@ -602,10 +602,18 @@ fun NetworkSetupScreen(
     }
 
     if (showNostrWarning) {
+        // Без Tor ступень пойдёт на реле напрямую, иначе она просто
+        // молчала бы. Цена этого — слова ядра, и сказаны они здесь,
+        // до нажатия, а не в настройках потом.
+        val price = if (torEnabled) {
+            viewModel.getNostrWarning()
+        } else {
+            viewModel.getNostrWarning() + "\n\n" + viewModel.getNostrDirectWarning()
+        }
         AlertDialog(
             onDismissRequest = { showNostrWarning = false; pendingRelays = emptyList() },
             title = { Text(stringResource(R.string.nostr_warning_title)) },
-            text = { Text(viewModel.getNostrWarning()) },
+            text = { Text(price) },
             confirmButton = {
                 TextButton(onClick = {
                     showNostrWarning = false

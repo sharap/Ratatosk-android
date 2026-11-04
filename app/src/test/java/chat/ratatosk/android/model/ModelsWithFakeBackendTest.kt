@@ -111,6 +111,13 @@ class ModelsWithFakeBackendTest {
             calls += "client.setNostrRelays:${relays.joinToString(",")}"
         }
 
+        override fun `setNostrDirect`(`direct`: kotlin.Boolean) {
+            calls += "client.setNostrDirect:$direct"
+        }
+
+        override fun `transportEnabled`(`transport`: org.ratatosk.core.FfiTransport): Boolean =
+            transport == org.ratatosk.core.FfiTransport.ONION && torIsOn
+
         override fun `setYggPeers`(`peers`: List<kotlin.String>) {
             calls += "client.setYggPeers:${peers.joinToString(",")}"
         }
@@ -264,6 +271,14 @@ class ModelsWithFakeBackendTest {
 
     /** Чем ядро отвечает на поход за реле поближе (0.3, дополнение). */
     private var relayAnswer: () -> List<org.ratatosk.core.FfiRelayCandidate> = { emptyList() }
+
+    /**
+     * Включён ли Tor, по мнению ядра.
+     *
+     * Умолчание — выключен: ровно так заводится новый аккаунт, и именно
+     * этот случай решает, каким путём пойдёт nostr.
+     */
+    private var torIsOn = false
 
     /** Что ядро думает об уведомлениях чата (§14). */
     private var notifyRecord = org.ratatosk.core.FfiNotify(
@@ -540,6 +555,57 @@ class ModelsWithFakeBackendTest {
         val rungAt = seen().indexOfFirst { it == "client.setTransportEnabled:NOSTR:true" }
         assertTrue("реле не назвали вовсе: ${seen()}", relaysAt >= 0)
         assertTrue("ступень включили раньше реле: ${seen()}", relaysAt < rungAt)
+    }
+
+    /**
+     * Без Tor ступень nostr идёт напрямую, и путь выбирается до неё.
+     *
+     * Умолчание ядра — через Tor, а у нового аккаунта Tor выключен:
+     * `tls::dial` в таком случае отвечает `Unavailable`, и ступень
+     * поднимается молча. Молчащая ступень хуже видимого адреса —
+     * так сказано и в самом ядре.
+     */
+    @Test
+    fun withoutTorNostrGoesStraightToTheRelays() {
+        torIsOn = false
+        val s = session(companion = false)
+        val transports = TransportsModel(s)
+        val setup = chat.ratatosk.android.ui.model.NetworkSetupModel(s, transports) { "DE" }
+
+        setup.turnOnNostr(listOf("wss://one.example/"))
+
+        waitUntil("ступень включена") {
+            seen().any { it == "client.setTransportEnabled:NOSTR:true" }
+        }
+        val directAt = seen().indexOfFirst { it == "client.setNostrDirect:true" }
+        val rungAt = seen().indexOfFirst { it == "client.setTransportEnabled:NOSTR:true" }
+        assertTrue("путь не выбран вовсе: ${seen()}", directAt >= 0)
+        assertTrue("ступень подняли раньше пути: ${seen()}", directAt < rungAt)
+    }
+
+    /**
+     * С поднятым Tor путь не трогают.
+     *
+     * Прямое подключение показывает реле адрес устройства рядом
+     * с постоянным ключом, и включать его там, где Tor работает,
+     * значило бы разменять приватность ни на что.
+     */
+    @Test
+    fun withTorOnTheRelayPathIsLeftAlone() {
+        torIsOn = true
+        val s = session(companion = false)
+        val transports = TransportsModel(s)
+        val setup = chat.ratatosk.android.ui.model.NetworkSetupModel(s, transports) { "DE" }
+
+        setup.turnOnNostr(listOf("wss://one.example/"))
+
+        waitUntil("ступень включена") {
+            seen().any { it == "client.setTransportEnabled:NOSTR:true" }
+        }
+        assertTrue(
+            "путь трогать было незачем: ${seen()}",
+            seen().none { it.startsWith("client.setNostrDirect") },
+        )
     }
 
     /**

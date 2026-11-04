@@ -274,15 +274,36 @@ class NetworkSetupModel(
     /**
      * Включает nostr с теми реле, которые человек подтвердил.
      *
-     * Сначала реле, потом ступень, и одной корутиной: ступень без реле
-     * честно не работает (FFI.md), и показывать человеку эту секунду
+     * Сначала реле и путь, потом ступень, и одной корутиной: ступень без
+     * реле честно не работает (FFI.md), и показывать человеку эту секунду
      * незачем.
+     *
+     * # Почему путь решается здесь
+     *
+     * Умолчание ядра — ходить на реле через Tor, и оно верное: ключ nostr
+     * долговечен, и связанный с адресом устройства однажды он связан с ним
+     * навсегда. Но Tor у нового аккаунта выключен, а `tls::dial` с дорогой
+     * через невключённый Tor отвечает `Unavailable` — то есть ступень
+     * поднимается и молчит. Человек видит «nostr включён» и ничего больше:
+     * ровно то состояние, из которого нет выхода (§14).
+     *
+     * Поэтому без Tor ступень идёт напрямую — и человек об этом
+     * предупреждён словами ядра [`nostrDirectWarning`] **до** нажатия,
+     * как и велит §14: реле увидит адрес устройства рядом с постоянным
+     * ключом. Выбор между этим и молчащей ступенью остаётся за ним:
+     * включить Tor можно на той же странице, карточкой выше.
+     *
+     * Спрашиваем ядро, а не свой поток состояния: ступени живут там,
+     * а поток мог не успеть обновиться.
      */
     fun turnOnNostr(relays: List<String>) {
         if (session.isCompanion || relays.isEmpty()) return
         session.io("Failed to turn nostr on", R.string.error_nostr_settings_failed) {
             val client = session.core.client()
             client.setNostrRelays(relays)
+            if (!client.transportEnabled(org.ratatosk.core.FfiTransport.ONION)) {
+                client.setNostrDirect(true)
+            }
             client.setTransportEnabled(org.ratatosk.core.FfiTransport.NOSTR, true)
             client.networkChanged()
             transports.refreshTransportStatus()
