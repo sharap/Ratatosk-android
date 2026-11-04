@@ -606,7 +606,7 @@
     <string name="network_setup_near_desc">When the other person is on the same network or within Bluetooth range, the message goes straight there, with nobody in between.</string>
     <string name="network_setup_far">Over the internet</string>
     <string name="network_setup_far_desc">Tor carries the message to people who are not nearby, and does not show them your device address.</string>
-    <string name="network_setup_tor_off">Tor is off.</string>
+    <string name="network_setup_tor_off">Tor is off. Switch it on — it comes up in tens of seconds and then runs by itself.</string>
     <string name="network_setup_tor_ready">Tor is working.</string>
     <string name="network_setup_tor_rising">Tor is starting, %1$d%% — this takes tens of seconds.</string>
     <string name="network_setup_mesh">Mesh</string>

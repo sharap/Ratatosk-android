@@ -610,7 +610,7 @@
     <string name="network_setup_near_desc">Собеседник в той же сети или в эфире Bluetooth — сообщение идёт напрямую, без посредников.</string>
     <string name="network_setup_far">Через интернет</string>
     <string name="network_setup_far_desc">Tor довезёт сообщение туда, где собеседника рядом нет, и не покажет ему адрес вашего устройства.</string>
-    <string name="network_setup_tor_off">Tor выключен.</string>
+    <string name="network_setup_tor_off">Tor выключен. Включите — поднимется за десятки секунд и дальше будет работать сам.</string>
     <string name="network_setup_tor_ready">Tor работает.</string>
     <string name="network_setup_tor_rising">Tor поднимается, %1$d%% — это десятки секунд.</string>
     <string name="network_setup_mesh">Меш</string>

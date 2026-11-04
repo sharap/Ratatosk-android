@@ -141,18 +141,30 @@ class AccountsModel(
                 } else null
                 session.core.openAccount(account.id, pin, deviceKey, displayName)
 
-                // Почта у нового аккаунта выключается сразу, и это не «мы
-                // решили за человека». Ядро включает её с коробки (§5.4),
-                // а ящика у заведённого только что аккаунта нет — то есть
-                // ступень стоит в лестнице и в интерфейсе, не умея везти
-                // ничего. Заведёт ящик — включит её в настройках сам.
-                try {
-                    session.core.client().setTransportEnabled(
-                        org.ratatosk.core.FfiTransport.MAIL,
-                        false,
-                    )
-                } catch (e: Exception) {
-                    android.util.Log.w("RatatoskVM", "Failed to switch mail off", e)
+                // Ядро включает почту и Tor с коробки (§5.4). У нового
+                // аккаунта обе ступени выключаются сразу, и это не «мы
+                // решили за человека» — наоборот, решать будет он, на
+                // экране настройки сети, который открывается следом.
+                //
+                // Почта: ящика у заведённого только что аккаунта нет,
+                // то есть ступень стоит в лестнице и в интерфейсе, не
+                // умея везти ничего. Заведёт ящик — включит её сам.
+                //
+                // Tor: он работает сразу и везти умеет, но поднимается
+                // десятки секунд и всё это время держит сеть. Человек,
+                // который ещё не решил, пользуется ли он этим телефоном
+                // для переписки, получал его включённым молча. Карточка
+                // «Через интернет» на том же экране включает его одним
+                // нажатием — и говорит, чего это стоит.
+                for (rung in listOf(
+                    org.ratatosk.core.FfiTransport.MAIL,
+                    org.ratatosk.core.FfiTransport.ONION,
+                )) {
+                    try {
+                        session.core.client().setTransportEnabled(rung, false)
+                    } catch (e: Exception) {
+                        android.util.Log.w("RatatoskVM", "Failed to switch $rung off", e)
+                    }
                 }
 
                 session.settings.registerAccount(idHex, displayName)

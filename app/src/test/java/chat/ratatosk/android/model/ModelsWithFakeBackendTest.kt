@@ -810,6 +810,30 @@ class ModelsWithFakeBackendTest {
     }
 
     /**
+     * У нового аккаунта почта и Tor выключены.
+     *
+     * Ядро включает обе ступени с коробки (§5.4). Ящика у только что
+     * заведённого аккаунта нет вовсе, а Tor поднимается десятки секунд
+     * и держит сеть — человеку, который ещё ничего не выбрал, это
+     * достаётся молча. Выбирает он сам, на экране настройки сети.
+     */
+    @Test
+    fun aFreshAccountStartsWithMailAndTorOff() {
+        val accounts = accountsModel()
+
+        accounts.initialize("метка", pin = null, displayName = "Имя", bindToDevice = false)
+
+        waitUntil("ступени выключены") {
+            seen().contains("client.setTransportEnabled:MAIL:false") &&
+                seen().contains("client.setTransportEnabled:ONION:false")
+        }
+        assertTrue(
+            "включать ничего не должны были: ${seen()}",
+            seen().none { it.startsWith("client.setTransportEnabled:") && it.endsWith(":true") },
+        )
+    }
+
+    /**
      * Секрет заводится **до** открытия базы.
      *
      * Наоборот нельзя: база, заведённая ключом, который не удалось
