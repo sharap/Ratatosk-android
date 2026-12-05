@@ -364,7 +364,17 @@ class ModelsWithFakeBackendTest {
         files.acceptFile(chatA, fileA)
         files.pauseFile(chatA, fileA)
 
-        waitUntil("команды дошли до клиента") { calls.size >= 3 }
+        // Ждём названные команды, а не «три любых записи». Счёт
+        // засчитывал чужое: приём файла тянет за собой перечитывание
+        // переписки, и трёх записей набиралось раньше, чем успевала уйти
+        // отправка. Проверка падала одна на десяток прогонов, и список
+        // в отчёте был без `sendText` — то есть на пустом месте.
+        waitUntil("команды дошли до клиента") {
+            val sent = seen()
+            sent.contains("client.sendText:${chatA.toHexString()}:привет") &&
+                sent.contains("client.acceptFile:${fileA.toHexString()}") &&
+                sent.contains("client.pauseFile:${fileA.toHexString()}")
+        }
         assertTrue(seen().toString(), seen().contains("client.sendText:${chatA.toHexString()}:привет"))
         assertTrue(seen().toString(), seen().contains("client.acceptFile:${fileA.toHexString()}"))
         assertTrue(seen().toString(), seen().contains("client.pauseFile:${fileA.toHexString()}"))
@@ -383,7 +393,14 @@ class ModelsWithFakeBackendTest {
         files.pauseFile(chatA, fileA)
         chats.loadMessages(chatA)
 
-        waitUntil("команды дошли до телефона") { calls.size >= 4 }
+        // Как и выше: ждём названные команды, а не счёт записей.
+        waitUntil("команды дошли до телефона") {
+            val sent = seen()
+            sent.contains("phone.sendText:${chatA.toHexString()}:привет") &&
+                sent.contains("phone.acceptFile:${fileA.toHexString()}") &&
+                sent.contains("phone.pauseFile:${fileA.toHexString()}") &&
+                sent.contains("phone.history:${chatA.toHexString()}")
+        }
         assertTrue(seen().toString(), seen().contains("phone.sendText:${chatA.toHexString()}:привет"))
         assertTrue(seen().toString(), seen().contains("phone.acceptFile:${fileA.toHexString()}"))
         assertTrue(seen().toString(), seen().contains("phone.pauseFile:${fileA.toHexString()}"))
