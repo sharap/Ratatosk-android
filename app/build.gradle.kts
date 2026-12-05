@@ -59,6 +59,107 @@ run {
 val coreFeatures: List<String> =
     transportFeatures.filterKeys { it !in excludedTransports }.values.sorted()
 
+// Ядро ждётся рядом с этим репозиторием: сборка берёт его рабочее дерево,
+// а не пакет из реестра (README, «Сборка»).
+val rustProjectDir = file("../../ratatosk-core")
+
+// ABI, под которые собирается ядро, и цели rustup, которые им отвечают.
+// Список один на оба конца — на саму сборку и на проверку целей ниже:
+// разойдясь, они проверяли бы одно, а собирали другое.
+val androidAbis = linkedMapOf(
+    "x86_64" to "x86_64-linux-android",
+    "arm64-v8a" to "aarch64-linux-android",
+)
+
+// Ряд версий ядра, под который собрано приложение.
+//
+// **Зачем привязка.** FFI — граница между двумя репозиториями, и ядро её
+// меняет. Свежий пример: в `FfiReachability` прибавилось поле `waiting_notice`,
+// и сборка встала на двух позиционных конструкторах. Это ещё удача —
+// такое ловит компилятор. Не ловит он другого: новой ветки перечисления,
+// которую `when` разберёт через `else`, и прежнего вызова с изменившимся
+// смыслом. Собралось, встало на телефон и ведёт себя иначе. Привязка
+// переводит «ядро ушло вперёд» из тихого расхождения в остановку сборки.
+//
+// **Почему две цифры, а не три.** До 1.0 ломающая единица — минор, так же
+// считает и cargo: 0.5.0 и 0.5.1 совместимы, 0.5 и 0.6 — нет. Поэтому
+// сверяется ряд `0.5`, а заплаты внутри ряда проходят молча.
+//
+// **Как поднимать.** Правкой этой строки, и прогоном проверок следом:
+// соответствие FFI держат тесты приложения, а не эта сверка. Разово,
+// не правя файл: `-Pratatosk.core.version=0.6`.
+val coreVersionRequired = (project.findProperty("ratatosk.core.version") as String?) ?: "0.5"
+
+/** Версия ядра — как её объявляет само ядро. */
+val coreVersion: String = run {
+    val manifest = rustProjectDir.resolve("Cargo.toml")
+    if (!manifest.isFile) {
+        throw GradleException(
+            "Ядро не найдено — $manifest. Оно ждётся рядом с этим репозиторием (README, «Сборка»)."
+        )
+    }
+    // Версия читается из `[workspace.package]`, а не первой подходящей
+    // строкой: `version =` в этом файле есть ещё у каждой зависимости.
+    val lines = manifest.readLines()
+    val head = lines.indexOfFirst { it.trim() == "[workspace.package]" }
+    if (head < 0) {
+        throw GradleException("$manifest: нет раздела [workspace.package] — версию читать нечем")
+    }
+    lines.asSequence()
+        .drop(head + 1)
+        .takeWhile { !it.trimStart().startsWith("[") }
+        .mapNotNull { Regex("""^\s*version\s*=\s*"([^"]+)"\s*$""").find(it)?.groupValues?.get(1) }
+        .firstOrNull()
+        ?: throw GradleException("$manifest: в разделе [workspace.package] нет версии")
+}
+
+run {
+    fun series(version: String) = version.split('.').take(2).joinToString(".")
+    val required = series(coreVersionRequired)
+    if (series(coreVersion) != required) {
+        throw GradleException(
+            "Ядро рядом — $coreVersion, а сборка привязана к ряду $required. " +
+                "Либо возьмите ядро этого ряда (`git -C ../ratatosk-core checkout v$required.0`), " +
+                "либо поднимите привязку в app/build.gradle.kts и прогоните проверки: " +
+                "./gradlew :app:testDebugUnitTest --rerun-tasks"
+        )
+    }
+    logger.lifecycle("Ratatosk: ядро $coreVersion, привязка — ряд $required")
+}
+
+// Компилятор ядро называет само — точной версией в `rust-toolchain.toml`,
+// — и cargo в его каталоге слушается этой строки, а не того, что стоит
+// по умолчанию. Поднятая версия поэтому приезжает в эту сборку сама,
+// а целей под Android у новой нет: 5 декабря ядро перешло на 1.97.1,
+// и `assembleRelease` встал стеной «could not compile subtle», где про
+// отсутствующую цель сказано одной строкой из сорока. Проверка переводит
+// эту стену в одну строку с готовой командой.
+//
+// Цена — знание про устройство каталогов rustup. Поэтому «не нашли» здесь
+// значит «молчим»: собирают и без rustup, и останавливать чужую сборку
+// по своей догадке эта проверка не вправе.
+run {
+    val pinned = rustProjectDir.resolve("rust-toolchain.toml").takeIf { it.isFile } ?: return@run
+    val channel = pinned.readLines()
+        .firstNotNullOfOrNull {
+            Regex("""^\s*channel\s*=\s*"([^"]+)"\s*$""").find(it)?.groupValues?.get(1)
+        } ?: return@run
+    val rustupHome = System.getenv("RUSTUP_HOME")?.let(::File)
+        ?: File(System.getProperty("user.home"), ".rustup")
+    val toolchain = rustupHome.resolve("toolchains")
+        .listFiles { entry: File -> entry.isDirectory && entry.name.startsWith("$channel-") }
+        ?.firstOrNull() ?: return@run
+    val missing = androidAbis.values
+        .filterNot { toolchain.resolve("lib/rustlib/$it").isDirectory }
+    if (missing.isNotEmpty()) {
+        throw GradleException(
+            "Ядро собирается компилятором $channel (его rust-toolchain.toml), " +
+                "а целей под Android у этого компилятора нет: ${missing.joinToString(", ")}. " +
+                "Поставьте их: rustup target add ${missing.joinToString(" ")} --toolchain $channel"
+        )
+    }
+}
+
 // Ключ подписи описан в `keystore.properties` рядом с настройками проекта.
 // В репозитории этого файла нет и быть не должно: в нём пароли. Образец —
 // `keystore.properties.example`.
@@ -264,7 +365,6 @@ dependencies {
 fun featureArgs(features: List<String>): List<String> =
     if (features.isEmpty()) emptyList() else listOf("--features", features.joinToString(" "))
 
-val rustProjectDir = file("../../ratatosk-core")
 val generatedDir = file("src/main/java")
 val jniLibsDir = file("src/main/jniLibs")
 
@@ -275,13 +375,12 @@ val buildRustCore = tasks.register<Exec>("buildRustCore") {
     // с другим набором переиспользовать нельзя, иначе уберёшь ступень,
     // а в `.so` останется прежняя.
     commandLine(
-        listOf(
-            "cargo", "ndk",
-            "-t", "x86_64",
-            "-t", "arm64-v8a",
-            "-o", jniLibsDir.absolutePath,
-            "build", "--profile", "release-android", "-p", "ratatosk-ffi", "--lib"
-        ) + featureArgs(coreFeatures)
+        listOf("cargo", "ndk") +
+            androidAbis.keys.flatMap { listOf("-t", it) } +
+            listOf(
+                "-o", jniLibsDir.absolutePath,
+                "build", "--profile", "release-android", "-p", "ratatosk-ffi", "--lib"
+            ) + featureArgs(coreFeatures)
     )
 
     inputs.property("features", coreFeatures)
