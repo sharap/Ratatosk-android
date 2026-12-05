@@ -17,8 +17,12 @@ import chat.ratatosk.android.ui.model.TransportsModel
 import chat.ratatosk.android.util.toHexString
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -312,8 +316,25 @@ class ModelsWithFakeBackendTest {
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
+        // Главный поток отпускается последним, и не раньше, чем корутины
+        // проверки **закончились**, а не просто получили отмену.
+        //
+        // Отменить мало: отмена согласная, и корутина, занятая делом
+        // на потоке ввода-вывода, доходит до `Dispatchers.Main` уже после
+        // `resetMain`. Следующая проверка падала тогда на своём `setMain`
+        // с «Dispatchers.Main is used concurrently with setting it» — то есть
+        // на чужой работе, доставшейся ей от предыдущей, раз на двадцать
+        // прогонов. Поэтому здесь ждут завершения.
+        //
+        // Срок на ожидание — чтобы зависшая корутина валила свою проверку,
+        // а не вешала весь прогон: лестница должна кончаться.
+        runBlocking {
+            withTimeoutOrNull(5_000) {
+                scope.coroutineContext[Job]?.cancelAndJoin()
+            }
+        }
         scope.cancel()
+        Dispatchers.resetMain()
         dataDir.deleteRecursively()
     }
 
