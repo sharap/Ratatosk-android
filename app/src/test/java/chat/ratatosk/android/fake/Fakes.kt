@@ -244,6 +244,12 @@ class FakeBackend(
     override fun relayListRefusalText(reason: org.ratatosk.core.FfiRelayListRefusal): String =
         "отказ:$reason"
 
+    override fun mailServerListRefusalText(
+        reason: org.ratatosk.core.FfiMailServerListRefusal,
+    ): String = "отказ:$reason"
+
+    override fun mailServerSourceNotice(): String = "текст:MAIL_SERVER_SOURCE"
+
     /** Тексты §15 живут в ядре; в проверках хватает их имени. */
     override fun channelNotice(which: chat.ratatosk.android.ui.model.ChannelNotice): String =
         "текст:$which"

@@ -201,6 +201,12 @@
     <string name="mail_failed">Ошибка почты: %1$s</string>
     <string name="setup_mail">Настроить почту</string>
     <string name="create_mail">Завести новый Chatmail</string>
+    <string name="mail_servers_open">Показать, какие серверы бывают</string>
+    <string name="mail_servers_fetch">Принести перечень</string>
+    <string name="mail_servers_going">Идём за перечнем — это не быстро</string>
+    <string name="mail_servers_pick">Выберите сервер — его ссылка встанет в поле выше. Пока не нажата «Завести», ничего не заводится.</string>
+    <string name="mail_server_url_hint">https://сервер.пример/new</string>
+    <string name="error_mail_servers_failed">Не удалось принести перечень серверов</string>
     <string name="imap_host">Хост IMAP</string>
     <string name="imap_port">Порт IMAP</string>
     <string name="smtp_host">Хост SMTP</string>

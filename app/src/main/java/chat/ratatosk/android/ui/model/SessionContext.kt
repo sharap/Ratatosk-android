@@ -56,13 +56,16 @@ class SessionContext(
      *
      * У отказов, которые ядро отдаёт перечислением, свой текст — и только
      * он: `message` у них выглядит как `reason=NO_RIGHT`, и показать такое
-     * человеку нельзя. Таких отказов два: канал (§15) и поход за публичным
-     * списком пиров меша (0.2.7).
+     * человеку нельзя. Таких отказов четыре: канал (§15) и три похода —
+     * за публичным списком пиров меша (0.2.7), за реле поближе (0.3)
+     * и за перечнем chatmail-серверов (0.5).
      */
     fun errorText(e: Throwable, @StringRes fallback: Int? = null): String? = when {
         e is org.ratatosk.core.RatatoskException.Channel -> core.refusalText(e.reason)
         e is org.ratatosk.core.RatatoskException.PeerList -> core.peerListRefusalText(e.reason)
         e is org.ratatosk.core.RatatoskException.RelayList -> core.relayListRefusalText(e.reason)
+        e is org.ratatosk.core.RatatoskException.MailServerList ->
+            core.mailServerListRefusalText(e.reason)
         !e.message.isNullOrBlank() -> e.message
         fallback != null -> string(fallback)
         else -> null

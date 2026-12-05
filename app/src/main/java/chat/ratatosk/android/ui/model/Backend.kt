@@ -114,6 +114,19 @@ interface Backend {
     /** Слова к отказу похода за реле (0.3, дополнение); свой не писать. */
     fun relayListRefusalText(reason: org.ratatosk.core.FfiRelayListRefusal): String
 
+    /** Слова к отказу похода за перечнем chatmail-серверов (0.5); свой не писать. */
+    fun mailServerListRefusalText(reason: org.ratatosk.core.FfiMailServerListRefusal): String
+
+    /**
+     * Чем платят за поход за перечнем chatmail-серверов (0.5).
+     *
+     * Показать **до** нажатия: кого спрашивать, выбрали мы, и источник
+     * увидит, что с этого адреса ищут сервер. Тем же текстом ядро говорит,
+     * что серверов не проверяло, — и поэтому он нужен не только перед
+     * походом, но и рядом с принесённым.
+     */
+    fun mailServerSourceNotice(): String
+
     /** Текст §15 — слова ядра; свой писать нельзя. */
     fun channelNotice(which: ChannelNotice): String
 
@@ -196,6 +209,12 @@ object CoreBackend : Backend {
 
     override fun relayListRefusalText(reason: org.ratatosk.core.FfiRelayListRefusal): String =
         org.ratatosk.core.relayListRefusalText(reason)
+
+    override fun mailServerListRefusalText(
+        reason: org.ratatosk.core.FfiMailServerListRefusal,
+    ): String = org.ratatosk.core.mailServerListRefusalText(reason)
+
+    override fun mailServerSourceNotice(): String = org.ratatosk.core.mailServerSourceNotice()
 
     override fun channelNotice(which: ChannelNotice): String = when (which) {
         ChannelNotice.OPEN -> org.ratatosk.core.openChannelNotice()

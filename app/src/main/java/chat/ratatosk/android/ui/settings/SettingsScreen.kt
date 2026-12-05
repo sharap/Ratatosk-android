@@ -595,24 +595,26 @@ fun SettingsScreen(
     }
 
     if (showMailCreate) {
-        var url by remember { mutableStateOf("https://chatmail.example/new") }
-        var viaT by remember { mutableStateOf(true) }
-        AlertDialog(
-            onDismissRequest = { showMailCreate = false },
-            title = { Text(stringResource(R.string.create_mail)) },
-            text = {
-                Column {
-                    OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text(stringResource(R.string.server_url)) }, modifier = Modifier.fillMaxWidth())
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = viaT, onCheckedChange = { viaT = it })
-                        Text(stringResource(R.string.via_tor))
-                    }
-                }
+        // Перечень серверов живёт в модели, а не в окне: поход блокирующий
+        // и длится до сорока пяти секунд, а принесённое не должно пропадать
+        // от поворота экрана. Закрыли окно — принесённое забываем: настройкой
+        // оно не стало.
+        val mailServers by viewModel.mailServers.collectAsState()
+        // Слова ядра неизменны, а окно перерисовывается на каждое нажатие.
+        val mailSourceNotice = remember { viewModel.mailServerSourceNotice() }
+        CreateMailDialog(
+            servers = mailServers,
+            sourceNotice = mailSourceNotice,
+            onFetch = { viewModel.fetchMailServers() },
+            onCreate = { url, viaTor ->
+                viewModel.createMailAccount(url, viaTor)
+                viewModel.forgetMailServers()
+                showMailCreate = false
             },
-            confirmButton = {
-                TextButton(onClick = { viewModel.createMailAccount(url, viaT); showMailCreate = false }) { Text(stringResource(R.string.register)) }
+            onDismiss = {
+                viewModel.forgetMailServers()
+                showMailCreate = false
             },
-            dismissButton = { TextButton(onClick = { showMailCreate = false }) { Text(stringResource(R.string.cancel)) } }
         )
     }
 

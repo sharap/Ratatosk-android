@@ -56,6 +56,41 @@ sealed interface PeerListStep {
 }
 
 /**
+ * Поход за публичным перечнем chatmail-серверов (0.5) — то, что видит экран.
+ *
+ * Отдельно от [PeerListStep], и не ради единообразия: причин здесь три,
+ * а не пять, и приносится не список строк, а серверы с чужими словами
+ * о них. Общее одно — отказ остаётся **веткой**: у каждой причины своё
+ * продолжение, и текст к ней пишет ядро.
+ */
+sealed interface MailServerStep {
+    /** Ещё не ходили. */
+    data object Idle : MailServerStep
+
+    /** Идём. Вызов блокирующий, до сорока пяти секунд (FFI.md). */
+    data object Going : MailServerStep
+
+    /**
+     * Принесли.
+     *
+     * Порядок **тот, что у источника**, и перебирать его нельзя: перечень
+     * ведут авторы chatmail, и всякая наша сортировка — хоть по имени,
+     * хоть по длине пояснения — становится нашим советом.
+     *
+     * **Это ещё не настройка.** Сервер видит, какие адреса переписываются
+     * между собой и когда (§14), и ящик заводится отдельной командой,
+     * когда человек выбрал сервер сам.
+     */
+    data class Brought(val servers: List<org.ratatosk.core.FfiMailServer>) : MailServerStep
+
+    /** Отказ: причина для ветки, текст для человека. */
+    data class Refused(
+        val reason: org.ratatosk.core.FfiMailServerListRefusal,
+        val text: String,
+    ) : MailServerStep
+}
+
+/**
  * Ступени доставки: локальная сеть, Tor, почта, Yggdrasil, Nostr, Bluetooth.
  *
  * Всё это — возможности полного клиента: у второго экрана своих ступеней нет,
@@ -135,6 +170,27 @@ interface TransportsApi {
     fun setMailAccount(address: String, password: String, imapHost: String, imapPort: Int, smtpHost: String, smtpPort: Int, viaTor: Boolean)
     fun createMailAccount(serverUrl: String, viaTor: Boolean)
     fun clearMailAccount()
+
+    /**
+     * Принесённый перечень chatmail-серверов. **Не настройка**: ящик
+     * заводит [createMailAccount] по выбранному человеком.
+     */
+    val mailServers: StateFlow<MailServerStep>
+
+    /**
+     * Сходить за перечнем серверов (0.5).
+     *
+     * Цену похода ([mailServerSourceNotice]) экран обязан показать
+     * **до** этого вызова: адрес источника лежит в сборке, и он увидит,
+     * что с этого адреса ищут сервер.
+     */
+    fun fetchMailServers()
+
+    /** Окно закрыли: принесённое забываем, настройкой оно не стало. */
+    fun forgetMailServers()
+
+    /** Цена похода за перечнем — слова ядра; показать до нажатия. */
+    fun mailServerSourceNotice(): String
     fun setLanEnabled(enabled: Boolean)
     fun setTorEnabled(enabled: Boolean)
     fun setYggEnabled(enabled: Boolean)
@@ -201,6 +257,8 @@ class TransportsModel(private val session: SessionContext) : TransportsApi {
     override val yggPeerCountries = _yggPeerCountries.asStateFlow()
     private val _yggPeerList = MutableStateFlow<PeerListStep>(PeerListStep.Idle)
     override val yggPeerList = _yggPeerList.asStateFlow()
+    private val _mailServers = MutableStateFlow<MailServerStep>(MailServerStep.Idle)
+    override val mailServers = _mailServers.asStateFlow()
 
     /**
      * Идущие походы, по одному на каждый.
@@ -213,6 +271,7 @@ class TransportsModel(private val session: SessionContext) : TransportsApi {
      */
     private var countriesJob: kotlinx.coroutines.Job? = null
     private var peerListJob: kotlinx.coroutines.Job? = null
+    private var mailServersJob: kotlinx.coroutines.Job? = null
     private val _btHasRadio = MutableStateFlow(false)
     override val btHasRadio = _btHasRadio.asStateFlow()
     private val _nostrRelays = MutableStateFlow<List<String>>(emptyList())
@@ -389,6 +448,71 @@ class TransportsModel(private val session: SessionContext) : TransportsApi {
             }
         }
     }
+
+    /**
+     * Приносит публичный перечень chatmail-серверов (0.5).
+     *
+     * **Это не настройка, и выбора за человека здесь нет.** Серверов
+     * в сборке нет и не будет: сервер видит, какие адреса переписываются
+     * между собой и когда (§14). Перечень приносится, человек смотрит
+     * и выбирает, а ящик заводит отдельный [createMailAccount] по ссылке
+     * выбранного.
+     *
+     * Порядок источника сохраняется. Отсортировать его — значит посоветовать
+     * первый, а советовать нам нечего: серверы **не проверены**, и жив ли
+     * сервер, покажет сама регистрация.
+     *
+     * Поход идёт на пуле, а не дорожкой настроек: вызов блокирующий, до
+     * сорока пяти секунд, и очередь настроек встала бы на всё это время.
+     * Настройкой он при этом ничего не делает — писать в ядро тут нечего.
+     */
+    override fun fetchMailServers() {
+        if (session.isCompanion) return
+        mailServersJob?.cancel()
+        _mailServers.value = MailServerStep.Going
+        mailServersJob = session.scope.launch(Dispatchers.IO) {
+            val step = mailServerStep()
+            withContext(Dispatchers.Main) { _mailServers.value = step }
+        }
+    }
+
+    /** Один заход за перечнем: принесли, отказали или сорвалось иначе. */
+    private suspend fun mailServerStep(): MailServerStep = try {
+        val brought = session.core.client().fetchMailServers()
+        if (brought.isEmpty()) {
+            // Пустой ответ — тот же случай, что и `FormatChanged`: ответ
+            // пришёл, а серверов в нём нет. Текст берём у ядра, а не
+            // пишем свой: он уже говорит об этом ровно теми словами
+            // и советует назвать сервер самому.
+            refusedMailServers(org.ratatosk.core.FfiMailServerListRefusal.FORMAT_CHANGED)
+        } else {
+            MailServerStep.Brought(brought)
+        }
+    } catch (e: org.ratatosk.core.RatatoskException.MailServerList) {
+        refusedMailServers(e.reason)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        // Окно закрыли, пока шёл поход: это не сбой, и показывать ответ
+        // уже некуда.
+        throw e
+    } catch (e: Exception) {
+        android.util.Log.w("RatatoskVM", "Failed to fetch the chatmail server list", e)
+        val text = session.errorText(e, R.string.error_mail_servers_failed)
+        withContext(Dispatchers.Main) { session._error.value = text }
+        MailServerStep.Idle
+    }
+
+    /** Отказ с текстом ядра: своего здесь писать нельзя. */
+    private fun refusedMailServers(
+        reason: org.ratatosk.core.FfiMailServerListRefusal,
+    ): MailServerStep =
+        MailServerStep.Refused(reason, session.core.mailServerListRefusalText(reason))
+
+    override fun forgetMailServers() {
+        mailServersJob?.cancel()
+        _mailServers.value = MailServerStep.Idle
+    }
+
+    override fun mailServerSourceNotice(): String = session.core.mailServerSourceNotice()
 
     override fun clearMailAccount() {
         session.scope.launch(session.settingsLane) {
@@ -643,6 +767,7 @@ class TransportsModel(private val session: SessionContext) : TransportsApi {
         _yggPeerRegions.value = emptyList()
         _yggPeerCountries.value = PeerListStep.Idle
         _yggPeerList.value = PeerListStep.Idle
+        _mailServers.value = MailServerStep.Idle
         _nostrRelays.value = emptyList()
         _nostrRelaysAlive.value = null
         _nostrNpub.value = null

@@ -111,6 +111,11 @@ class ModelsWithFakeBackendTest {
             return relayAnswer()
         }
 
+        override fun `fetchMailServers`(): List<org.ratatosk.core.FfiMailServer> {
+            calls += "client.fetchMailServers"
+            return mailServerAnswer()
+        }
+
         override fun `setNostrRelays`(`relays`: List<kotlin.String>) {
             calls += "client.setNostrRelays:${relays.joinToString(",")}"
         }
@@ -275,6 +280,9 @@ class ModelsWithFakeBackendTest {
 
     /** Чем ядро отвечает на поход за реле поближе (0.3, дополнение). */
     private var relayAnswer: () -> List<org.ratatosk.core.FfiRelayCandidate> = { emptyList() }
+
+    /** Чем ядро отвечает на поход за перечнем chatmail-серверов (0.5). */
+    private var mailServerAnswer: () -> List<org.ratatosk.core.FfiMailServer> = { emptyList() }
 
     /**
      * Включён ли Tor, по мнению ядра.
@@ -680,6 +688,112 @@ class ModelsWithFakeBackendTest {
         val queries = seen().filter { it.startsWith("client.fetchNostrRelays:") }
         assertEquals("заходов должно быть два: $queries", 2, queries.size)
         assertEquals("второй — без стран, где угодно", "client.fetchNostrRelays:", queries[1])
+    }
+
+    /**
+     * Перечень chatmail-серверов приносится в порядке источника
+     * и ничего не заводит (0.5).
+     *
+     * Две вещи разом, и обе — требования FFI.md. Порядок: перечень ведут
+     * авторы chatmail, и стоит нам пересортировать его хоть по имени, как
+     * первая строка становится нашим советом. И «ничего не заводит»: ящик
+     * заводится отдельной командой, когда человек выбрал сервер сам, —
+     * сервер видит, какие адреса переписываются между собой и когда (§14).
+     */
+    @Test
+    fun theMailServerListComesInTheSourceOrderAndRegistersNothing() {
+        val s = session(companion = false)
+        val transports = TransportsModel(s)
+        mailServerAnswer = {
+            listOf(
+                org.ratatosk.core.FfiMailServer(
+                    "nine.testrun.org",
+                    "Germany, open to everyone",
+                    "https://nine.testrun.org/new",
+                ),
+                org.ratatosk.core.FfiMailServer("arcanechat.me", "", "https://arcanechat.me/new"),
+                org.ratatosk.core.FfiMailServer("c.chat.email", "Italy", "https://c.chat.email/new"),
+            )
+        }
+
+        transports.fetchMailServers()
+
+        waitUntil("перечень принесён") {
+            transports.mailServers.value is chat.ratatosk.android.ui.model.MailServerStep.Brought
+        }
+        val brought = transports.mailServers.value
+            as chat.ratatosk.android.ui.model.MailServerStep.Brought
+        assertEquals(
+            "порядок источника сохранён",
+            listOf("nine.testrun.org", "arcanechat.me", "c.chat.email"),
+            brought.servers.map { it.host },
+        )
+        assertTrue(
+            "перечень не должен был ничего заводить: ${seen()}",
+            seen().none { it.startsWith("client.createMailAccount") },
+        )
+    }
+
+    /**
+     * Отказ перечня остаётся веткой со словами ядра (0.5).
+     *
+     * Своего текста здесь писать нельзя: у трёх причин три разных
+     * продолжения — «повторить позже», «назвать сервер самому и сообщить
+     * нам», «почтовой ступени здесь нет», — и причина нужна экрану, чтобы
+     * не предлагать «повторить» там, где повторять нечего.
+     */
+    @Test
+    fun aRefusedMailServerListKeepsTheReasonAndTheCoreWords() {
+        val s = session(companion = false)
+        val transports = TransportsModel(s)
+        mailServerAnswer = {
+            throw org.ratatosk.core.RatatoskException.MailServerList(
+                org.ratatosk.core.FfiMailServerListRefusal.SOURCE_SILENT,
+            )
+        }
+
+        transports.fetchMailServers()
+
+        waitUntil("отказ показан") {
+            transports.mailServers.value is chat.ratatosk.android.ui.model.MailServerStep.Refused
+        }
+        val refused = transports.mailServers.value
+            as chat.ratatosk.android.ui.model.MailServerStep.Refused
+        assertEquals(
+            "причина сохранена — по ней ветвится экран",
+            org.ratatosk.core.FfiMailServerListRefusal.SOURCE_SILENT,
+            refused.reason,
+        )
+        // Двойник ядра отвечает «отказ:<причина>»: проверяется, что текст
+        // пришёл из ядра, а не написан здесь.
+        assertEquals("слова ядра, а не свои", "отказ:SOURCE_SILENT", refused.text)
+    }
+
+    /**
+     * Пустой ответ — это отказ, а не пустой перечень (0.5).
+     *
+     * Показать человеку пустое место и кнопку «завести» значило бы
+     * предложить ему додумать, что случилось. Случилось ровно то, о чём
+     * у ядра есть слова: ответ пришёл, а серверов в нём нет.
+     */
+    @Test
+    fun anEmptyMailServerListIsRefusedWithTheChangedFormatWords() {
+        val s = session(companion = false)
+        val transports = TransportsModel(s)
+        mailServerAnswer = { emptyList() }
+
+        transports.fetchMailServers()
+
+        waitUntil("отказ показан") {
+            transports.mailServers.value is chat.ratatosk.android.ui.model.MailServerStep.Refused
+        }
+        val refused = transports.mailServers.value
+            as chat.ratatosk.android.ui.model.MailServerStep.Refused
+        assertEquals(
+            org.ratatosk.core.FfiMailServerListRefusal.FORMAT_CHANGED,
+            refused.reason,
+        )
+        assertEquals("слова ядра, а не свои", "отказ:FORMAT_CHANGED", refused.text)
     }
 
     private fun clientModel(
