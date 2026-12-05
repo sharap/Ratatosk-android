@@ -420,8 +420,39 @@ tasks.register<Exec>("generateUniFFIBindings") {
     outputs.dir(generatedDir)
 }
 
+// Радио Bluetooth — один файл на два репозитория.
+//
+// Заготовка живёт в ядре (`android/BtRadio.kt`), и это не вкусовщина:
+// формат объявления, ротация слотов, кадрирование и выбор канала по классу
+// — решения протокола, а они остаются ниже границы §13.3 одним экземпляром
+// кода на оба радио. Платформе отданы только байты и числа.
+//
+// Копия здесь нужна среде разработки и чтению кода — как и привязки
+// UniFFI, — поэтому сборка её перезаписывает, а не сверяет. Сверка
+// оставляла бы человеку выбор «который из двух правильный», то есть
+// ровно ту развилку, из которой и выходит расхождение: в ноябре копия
+// отстала на правку про квоту обзора, и нашлось это руками, через `diff`.
+//
+// Цена названа прямо: **правка живёт в ядре**. Вышло лучше здесь — несите
+// туда, иначе следующая сборка молча затрёт. Чтобы не затирала молча,
+// задача говорит, когда файл менялся.
+val syncBtRadio = tasks.register("syncBtRadio") {
+    val source = rustProjectDir.resolve("android/BtRadio.kt")
+    val target = file("src/main/java/org/ratatosk/bt/BtRadio.kt")
+    inputs.file(source)
+    outputs.file(target)
+    doLast {
+        val fresh = source.readText()
+        if (!target.isFile || target.readText() != fresh) {
+            target.writeText(fresh)
+            logger.lifecycle("Ratatosk: BtRadio.kt взят из ядра — $source")
+        }
+    }
+}
+
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
     dependsOn("generateUniFFIBindings")
+    dependsOn(syncBtRadio)
 }
 
 tasks.configureEach {
