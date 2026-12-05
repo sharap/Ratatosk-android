@@ -118,6 +118,13 @@ class BackupModel(
             val scratch = java.io.File(session.app.cacheDir, "merge-${System.nanoTime()}").apply { mkdirs() }
             try {
                 val merged = session.core.client().mergeContacts(path, unlock, scratch.absolutePath)
+                // Черновик удаляется **до** ответа, а не в `finally` после
+                // него. Расшифрованная чужая база живёт ровно слияние —
+                // а «потом, в finally» означало бы «пока кто-то не дочитает
+                // ответ», то есть неопределённое время на чужом диспетчере.
+                // Проверка этого и ловила: на одном прогоне из трёх черновик
+                // ещё лежал в кэше, когда ответ уже был у вызвавшего.
+                scratch.deleteRecursively()
                 withContext(Dispatchers.Main) {
                     onContactsMerged()
                     onResult(Result.success(merged))
@@ -126,6 +133,8 @@ class BackupModel(
                 android.util.Log.w("RatatoskVM", "Merge failed", e)
                 withContext(Dispatchers.Main) { onResult(Result.failure(e)) }
             } finally {
+                // Сеть на случай отказа: удаление того, чего уже нет,
+                // ничего не стоит и ни на что не жалуется.
                 scratch.deleteRecursively()
             }
         }
