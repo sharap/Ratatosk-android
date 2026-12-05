@@ -61,6 +61,15 @@ class BtRadio(
         /** Сколько читать за раз. Кусок произвольный — режет кадры ядро. */
         const val READ_CHUNK = 4096
 
+        /**
+         * Наибольший кадр эфира вместе с байтом класса.
+         *
+         * Число повторено здесь, а не взято у ядра: мост до ядра
+         * не дотягивается, а сверять есть что — предел пакета у звена.
+         * Разойдётся с ядром — соврёт предупреждение, не передача.
+         */
+        const val AIR_FRAME_BYTES = 4097
+
         /** Через сколько принятых байт говорить об этом в журнале. */
         const val COUNT_STEP = 64L * 1024
 
@@ -79,21 +88,37 @@ class BtRadio(
         const val FNV_PRIME = 1099511628211L
 
         /**
-         * Сколько ждать между запусками обзора.
+         * Окно, за которое Android считает запуски обзора.
          *
          * **Android считает запуски и молча наказывает за частые.**
          * Ограничение — пять `startScan` за тридцать секунд на приложение;
          * шестой не отвергается с ошибкой, а принимается и не приносит
          * ни одного объявления. Снаружи это выглядит как «блютуз устал»:
-         * связь есть, а собеседников больше не видно, и починить это можно
-         * только перезапуском ступени.
+         * связь есть, а собеседников больше не видно.
          *
-         * Набор останавливает обзор и поднимает его снова, то есть на каждый
-         * набор приходится один запуск. Шесть секунд между запусками
-         * оставляют пять штук на тридцать секунд ровно — с запасом в ноль,
-         * зато честным.
+         * **Прежде здесь стоял один срок — шесть секунд между запусками,**
+         * и в этом же комментарии было признано: пять штук на тридцать
+         * секунд ровно, с запасом в ноль. Запас в ноль и кончился: на живом
+         * прогоне (8 ноября) телефон перестал видеть и второй телефон,
+         * и PinePhone, а перезапуск приложения вернул обоих — то есть квота
+         * была исчерпана, и ждать её возврата приложение не умело.
+         *
+         * Теперь запуски считаются **окном**, как считает их система: мы
+         * помним времена последних [SCAN_BUDGET] подъёмов и, если все они
+         * внутри тридцати секунд, ждём, пока старший из них выйдет
+         * из окна. Там, где наборы редки, ожидания не будет вовсе.
          */
-        const val SCAN_COOLDOWN_MS = 6_000L
+        const val SCAN_WINDOW_MS = 30_000L
+
+        /**
+         * Сколько запусков обзора Android разрешает за [SCAN_WINDOW_MS].
+         *
+         * Пять — и считаем мы четыре, оставляя один системе. Запас нужен
+         * потому, что окно у неё своё и начинается не там, где наше:
+         * совпадать они не обязаны, а цена ошибки — слепое приложение
+         * до перезапуска.
+         */
+        const val SCAN_BUDGET = 4
 
         /** Через сколько поднимать обзор после набора. */
         const val SCAN_RESUME_MS = 1_500L
@@ -231,7 +256,8 @@ class BtRadio(
     }
 
     /** Когда обзор запускали в последний раз. */
-    @Volatile private var scanStarted = 0L
+    /** Времена последних подъёмов обзора — для окна квоты Android. */
+    private val scanStarts = java.util.ArrayDeque<Long>()
 
     /** Самая глубокая очередь к ядру, какую видели. Только для журнала. */
     @Volatile private var deepest = 0
@@ -332,6 +358,8 @@ class BtRadio(
             return
         }
 
+        tellAboutController(adapter)
+
         try {
             // Небезопасный канал — то есть без требования пары.
             // Пара нам не нужна: личность даёт рукопожатие (§8.2),
@@ -339,6 +367,10 @@ class BtRadio(
             // просить человека сопрягать телефоны ради переписки.
             val socket = adapter.listenUsingInsecureL2capChannel()
             server = socket
+            // **Номер слушающего канала — вслух.** Объявляем мы его же
+            // (`onReady` ниже), и если набирающий стучится не туда, по двум
+            // журналам это видно сразу; без строки — не видно никак.
+            Log.i(TAG, "слушаем L2CAP: psm=${socket.psm}")
             thread(name = "ratatosk-bt-accept") { acceptLoop(socket) }
             startScan(adapter)
             // Номер канала — последним: объявление ядро соберёт по нему.
@@ -346,9 +378,68 @@ class BtRadio(
         } catch (e: Throwable) {
             Log.w(TAG, "эфир не поднялся", e)
             stop()
-            toCore("onLost") { bridge.onLost(e.message ?: "сокет L2CAP не открылся") }
+            // **Отказ называется своим именем.** На бюджетном устройстве
+            // это самый вероятный исход: канал L2CAP CoC появился в API 29,
+            // но спросить «умеет ли его контроллер» нечем — узнаёшь ровно
+            // здесь. А «эфир молчит» без причины человек читает как
+            // поломку приложения и идёт его переустанавливать.
+            toCore("onLost") {
+                bridge.onLost(
+                    "канал L2CAP на этом устройстве не открывается — эфира не будет: " +
+                        (e.message ?: e.javaClass.simpleName)
+                )
+            }
         }
     }
+
+    /**
+     * Что контроллер о себе говорит — одной строкой в журнал.
+     *
+     * **Оба предела эфира были найдены тыком, а объявлены заранее.**
+     * На Linux это уже спрашивается (`tell_about_controller`), и строка
+     * здесь — та же мысль во второй половине: признак расширенного
+     * объявления (BT 5.0) значит сразу две вещи, и обе выяснялись потом
+     * дорого. Интервал объявления назначают его командой; а до BT 5.0
+     * нет и расширения длины данных (пришло в 4.2), то есть нагрузка
+     * пакета канального уровня 27 байт — и кадр в четыре килобайта едет
+     * поездом из полутора сотен фрагментов.
+     *
+     * Все эти запросы есть с API 26, а канал L2CAP требует 29 — то есть
+     * ниже нашего порога, и проверять уровень платформы незачем.
+     *
+     * **Объявленному верить до конца нельзя.** Это отчёт самого чипа
+     * через вендорский стек, а ровно такой отчёт нам уже врал: сокет
+     * назвал MTU 4097, а кадр такого размера доезжал один раз из
+     * четырёх. Поэтому строка опускает ожидания и никогда не поднимает
+     * их выше измеренного.
+     */
+    private fun tellAboutController(adapter: BluetoothAdapter) {
+        val extended = runCatching { adapter.isLeExtendedAdvertisingSupported }.getOrDefault(false)
+        val maxAdvert = runCatching { adapter.leMaximumAdvertisingDataLength }.getOrDefault(0)
+        val twoM = runCatching { adapter.isLe2MPhySupported }.getOrDefault(false)
+        val coded = runCatching { adapter.isLeCodedPhySupported }.getOrDefault(false)
+        val many = runCatching { adapter.isMultipleAdvertisementSupported }.getOrDefault(false)
+        Log.i(
+            TAG,
+            "контроллер о себе: расширенное=$extended макс_объявление=$maxAdvert " +
+                "2M=$twoM coded=$coded много_объявлений=$many вывод=\"${controllerVerdict(extended)}\""
+        )
+    }
+
+    /**
+     * Вывод о контроллере по тому, что он объявил.
+     *
+     * Отдельной функцией и теми же словами, что на Linux: два журнала
+     * сличаются глазами, и расхождение формулировок стоило бы лишнего
+     * круга разбора.
+     */
+    private fun controllerVerdict(extended: Boolean): String =
+        if (extended) {
+            "расширенное объявление есть — интервал назначим, кадры эфира пройдут"
+        } else {
+            "расширенного объявления нет — контроллер legacy: интервал не назначить, " +
+                "кадры крупнее килобайта ненадёжны"
+        }
 
     override fun advertise(payload: ByteArray) {
         val adapter = this.adapter ?: return
@@ -487,10 +578,20 @@ class BtRadio(
             val accepted = try {
                 socket.accept()
             } catch (e: IOException) {
-                // Сокет закрыли — значит ступень выключили. Это не беда.
+                // Сокет закрыли — значит ступень выключили. Это не беда,
+                // но сказать надо: молчащий приём и выключенный приём
+                // снаружи неотличимы, а стоило это целого разбора.
+                Log.i(TAG, "приём каналов кончился: сокет закрыт")
                 return
             }
             val channel = nextChannel()
+            // **Принимающая половина молчала, и это было слепым местом.**
+            // Набор с Linux открывал сокет за четверть секунды, канал
+            // не оживал за десять, — и по журналу телефона нельзя было
+            // сказать, дошло ли дело до `accept` вообще. Linux-половина
+            // про входящий канал говорит («эфир: входящий канал»), эта —
+            // не говорила.
+            Log.i(TAG, "входящий канал $channel от ${runCatching { accepted.remoteDevice?.address }.getOrNull()}")
             register(channel.toULong(), accepted)
             toCore("onIncoming") { bridge.onIncoming(channel.toULong()) }
         }
@@ -529,7 +630,25 @@ class BtRadio(
         // не сходится. Мелкие кадры при этом ходят: их пакеты меньше.
         val packet = runCatching { held.socket.maxReceivePacketSize }.getOrDefault(0)
         val buffer = ByteArray(maxOf(READ_CHUNK, packet))
-        Log.i(TAG, "чтение канала $channel: буфер ${buffer.size}, пакет $packet")
+        // **Передающий предел читается тоже, и не ради симметрии.** Кадр
+        // уходит одним вызовом записи, и если предел пакета меньше кадра,
+        // стек разложит его на несколько — а потеря середины кадра
+        // рассинхронизирует байтовый поток навсегда. Разбор этой поломки
+        // стоил дня: телефон читал `kind=неизвестно` и разбирал набивку
+        // как заголовок.
+        val sending = runCatching { held.socket.maxTransmitPacketSize }.getOrDefault(0)
+        Log.i(
+            TAG,
+            "чтение канала $channel: буфер ${buffer.size}, пакет приёма $packet, " +
+                "пакет отправки $sending"
+        )
+        if (sending in 1 until AIR_FRAME_BYTES) {
+            Log.w(
+                TAG,
+                "пакет отправки $sending меньше кадра эфира $AIR_FRAME_BYTES: " +
+                    "кадр поедет несколькими пакетами, и потеря любого сдвинет поток"
+            )
+        }
 
         // **Отпечаток всего, что мы прочитали из сокета.**
         //
@@ -648,11 +767,16 @@ class BtRadio(
         if (server == null) {
             return
         }
-        val waited = System.currentTimeMillis() - scanStarted
-        if (waited < SCAN_COOLDOWN_MS) {
+        val delay = synchronized(scanStarts) {
+            val now = System.currentTimeMillis()
+            while (scanStarts.isNotEmpty() && now - scanStarts.peekFirst() >= SCAN_WINDOW_MS) {
+                scanStarts.pollFirst()
+            }
+            if (scanStarts.size < SCAN_BUDGET) 0L else SCAN_WINDOW_MS - (now - scanStarts.peekFirst())
+        }
+        if (delay > 0) {
             if (scanPending.compareAndSet(false, true)) {
-                val delay = SCAN_COOLDOWN_MS - waited
-                Log.i(TAG, "обзор придержан на $delay мс: квота Android")
+                Log.i(TAG, "обзор придержан на $delay мс: квота Android израсходована")
                 timer.schedule(
                     {
                         scanPending.set(false)
@@ -666,6 +790,10 @@ class BtRadio(
         }
         val scanner = adapter.bluetoothLeScanner ?: return
         scanning?.let { runCatching { scanner.stopScan(it) } }
+        // Подъём записывается **до** вызова, а не после: система считает
+        // попытку, а не удачу, и запись после успешного `startScan`
+        // не учла бы того подъёма, который не состоялся.
+        synchronized(scanStarts) { scanStarts.addLast(System.currentTimeMillis()) }
 
         // Фильтр по коду производителя — не ради приватности, а ради
         // батареи: в вагоне метро под BLE вещает всякий наушник, и
@@ -730,7 +858,8 @@ class BtRadio(
         scanning = callback
         try {
             scanner.startScan(listOf(filter), settings, callback)
-            scanStarted = System.currentTimeMillis()
+            // Время подъёма уже записано выше — до вызова, потому что
+            // система считает попытки.
             Log.i(TAG, "обзор пошёл: режим ${if (busy) "экономный" else "обычный"}")
         } catch (e: SecurityException) {
             toCore("onLost") { bridge.onLost("нет разрешения на обзор") }
