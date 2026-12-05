@@ -12,9 +12,6 @@ import org.ratatosk.core.AccountRegistry
 import org.ratatosk.core.FfiAccount
 import chat.ratatosk.android.util.toHexString
 import org.ratatosk.bt.BtRadio
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.channels.BufferOverflow
 import java.io.File
 
 object RatatoskCore : EventObserver, CompanionObserver {
@@ -51,24 +48,37 @@ object RatatoskCore : EventObserver, CompanionObserver {
     )
     private var sessionCredentials: SessionCredentials? = null
 
+    // Корутина очереди событий живёт столько же, сколько процесс: ядро
+    // шлёт события и до открытия аккаунта (запуск Tor, состояние сети),
+    // и после выхода из него.
+    private val pumps = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default
+    )
+
     // Повтор — для подписчика, пришедшего чуть позже открытия аккаунта.
     // Держать его между аккаунтами и пересозданиями сервиса нельзя: буфер
     // живёт в объекте уровня процесса, а дедуп уведомлений — в экземпляре
     // сервиса, и после пересоздания человек получал пачку уведомлений
     // о старых сообщениях. Чистится при выходе из аккаунта.
-    private val _events = MutableSharedFlow<FfiEvent>(
+    //
+    // Почему между ядром и подписчиками стоит очередь, а не `tryEmit`
+    // прямо в поток, — разобрано в [EventPump]: коротко, `tryEmit`
+    // с `DROP_OLDEST` терял события и отвечал «принято».
+    private val eventPump = EventPump<FfiEvent>(
         replay = 50,
         extraBufferCapacity = 500,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
+        label = "события ядра",
+        scope = pumps,
     )
-    val events = _events.asSharedFlow()
+    val events = eventPump.flow
 
-    private val _companionEvents = MutableSharedFlow<FfiCompanionEvent>(
+    private val companionPump = EventPump<FfiCompanionEvent>(
         replay = 50,
         extraBufferCapacity = 500,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
+        label = "события компаньона",
+        scope = pumps,
     )
-    val companionEvents = _companionEvents.asSharedFlow()
+    val companionEvents = companionPump.flow
 
     /**
      * Подробность журнала ядра. Синтаксис `RUST_LOG`.
@@ -328,11 +338,10 @@ object RatatoskCore : EventObserver, CompanionObserver {
             sessionCredentials = null
             isCompanionMode = false
             companionChatCache.clear()
-            // Прошлому аккаунту повторять нечего — его события чужие.
-            @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-            _events.resetReplayCache()
-            @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-            _companionEvents.resetReplayCache()
+            // Прошлому аккаунту повторять нечего — его события чужие,
+            // и нерозданные в очереди тоже.
+            eventPump.forget()
+            companionPump.forget()
         }
     }
 
@@ -357,10 +366,7 @@ object RatatoskCore : EventObserver, CompanionObserver {
         if (`event` is FfiEvent.TorStatus) {
             android.util.Log.i("RatatoskCore", "Tor status: [${(`event`.fraction * 100).toInt()}%] ${`event`.note}${`event`.blocked?.let { " (BLOCKED: $it)" } ?: ""}")
         }
-        val success = _events.tryEmit(`event`)
-        if (!success) {
-            android.util.Log.w("RatatoskCore", "Event buffer full, event might be delayed or dropped!")
-        }
+        eventPump.offer(`event`)
     }
 
     override fun onEvent(`event`: FfiCompanionEvent) {
@@ -368,7 +374,7 @@ object RatatoskCore : EventObserver, CompanionObserver {
         // Здесь это особенно важно: FfiCompanionEvent.Arrived везёт
         // FfiCompanionMessage целиком, вместе с полем body.
         android.util.Log.i("RatatoskCore", "companion event: ${`event`.eventName()}")
-        _companionEvents.tryEmit(`event`)
+        companionPump.offer(`event`)
         
         when (`event`) {
             is FfiCompanionEvent.Chats -> {
@@ -377,29 +383,29 @@ object RatatoskCore : EventObserver, CompanionObserver {
                 }
             }
             is FfiCompanionEvent.Arrived -> {
-                _events.tryEmit(FfiEvent.MessageReceived(`event`.message.chatId, `event`.message.msgId))
+                eventPump.offer(FfiEvent.MessageReceived(`event`.message.chatId, `event`.message.msgId))
             }
             is FfiCompanionEvent.Edited -> {
-                _events.tryEmit(FfiEvent.MessageEdited(`event`.message.chatId, `event`.message.msgId))
+                eventPump.offer(FfiEvent.MessageEdited(`event`.message.chatId, `event`.message.msgId))
             }
             is FfiCompanionEvent.Reacted -> {
-                _events.tryEmit(FfiEvent.ReactionChanged(`event`.chatId, `event`.msgId, ByteArray(0)))
+                eventPump.offer(FfiEvent.ReactionChanged(`event`.chatId, `event`.msgId, ByteArray(0)))
             }
             is FfiCompanionEvent.StatusChanged -> {
-                _events.tryEmit(FfiEvent.StatusChanged(`event`.msgId, `event`.status))
+                eventPump.offer(FfiEvent.StatusChanged(`event`.msgId, `event`.status))
             }
             is FfiCompanionEvent.Gone -> {
-                _events.tryEmit(FfiEvent.MessagesDeleted(`event`.chatId, `event`.msgIds))
+                eventPump.offer(FfiEvent.MessagesDeleted(`event`.chatId, `event`.msgIds))
             }
             is FfiCompanionEvent.FileProgress -> {
-                _events.tryEmit(FfiEvent.FileProgress(`event`.fileId, `event`.haveChunks, `event`.chunkTotal))
+                eventPump.offer(FfiEvent.FileProgress(`event`.fileId, `event`.haveChunks, `event`.chunkTotal))
             }
             is FfiCompanionEvent.ChatsChanged -> {
-                _events.tryEmit(FfiEvent.ContactChanged(ByteArray(0)))
+                eventPump.offer(FfiEvent.ContactChanged(ByteArray(0)))
             }
             is FfiCompanionEvent.Avatar -> {
                 // Signals that an avatar was received
-                _events.tryEmit(FfiEvent.AvatarChanged(event.chatId ?: ByteArray(0)))
+                eventPump.offer(FfiEvent.AvatarChanged(event.chatId ?: ByteArray(0)))
             }
             else -> {}
         }
