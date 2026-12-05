@@ -273,7 +273,7 @@ class ContactsModel(
 
     override fun setLocalName(peerIk: ByteArray, name: String?) {
         if (session.isCompanion) return
-        session.scope.launch(Dispatchers.IO) {
+        session.scope.launch(session.settingsLane) {
             try {
                 session.core.client().setLocalName(peerIk, name)
                 refreshContacts()
@@ -355,7 +355,7 @@ class ContactsModel(
     }
 
     override fun setMyAvatar(bytes: ByteArray?) {
-        session.scope.launch(Dispatchers.IO) {
+        session.scope.launch(session.settingsLane) {
             try {
                 if (session.isCompanion) {
                     session.core.companion().setAvatar(bytes)
@@ -398,7 +398,7 @@ class ContactsModel(
 
     override fun setGroupAvatar(chatId: ByteArray, bytes: ByteArray?) {
         val hex = chatId.toHexString()
-        session.scope.launch(Dispatchers.IO) {
+        session.scope.launch(session.settingsLane) {
             try {
                 if (session.isCompanion) {
                     session.core.companion().setGroupAvatar(chatId, bytes)

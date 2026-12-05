@@ -814,6 +814,31 @@ class ModelsWithFakeBackendTest {
      * `null` тут значение, а не сбой, и перепутать их легко (этап A
      * чинил ровно обратное — случайный `null` стирал прежнее фото).
      */
+    /**
+     * Две команды подряд доходят до ядра в том порядке, в каком их сделали.
+     *
+     * Сторож дорожки настроек. Без неё каждая команда уходила своей
+     * корутиной на `Dispatchers.IO`, а пул порядок не обещает: эта проверка
+     * ловила переворот два раза из двадцати — фото ставили, потом снимали,
+     * а в ядре оставалось поставленное. У переключателя ступени то же
+     * расходится заметнее: ядро с одним состоянием, галочка с другим.
+     *
+     * Ожидания между командами здесь нет **нарочно**: именно его отсутствие
+     * и проверяется.
+     */
+    @Test
+    fun twoQuickCommandsReachTheCoreInOrder() {
+        val s = session(companion = false)
+        val groups = GroupsModel(s) {}
+        val contacts = ContactsModel(s, groups, loadMessages = {}, openContact = {})
+
+        contacts.setAvatar(byteArrayOf(1, 2, 3))
+        contacts.setAvatar(null)
+
+        waitUntil("обе команды ушли") { seen().count { it.startsWith("client.setAvatar") } == 2 }
+        assertEquals(listOf("client.setAvatar:3", "client.setAvatar:null"), seen())
+    }
+
     @Test
     fun removingTheOwnPhotoReachesTheCore() {
         val s = session(companion = false)

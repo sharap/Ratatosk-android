@@ -199,7 +199,7 @@ class NetworkSetupModel(
         // Одной корутиной, а не двумя командами модели ступеней: две
         // ушли бы в разные корутины, и порядок между ними стал бы делом
         // планировщика, а здесь он обещан человеку текстом выше.
-        session.io("Failed to turn the mesh on", R.string.error_ygg_settings_failed) {
+        session.setting("Failed to turn the mesh on", R.string.error_ygg_settings_failed) {
             val client = session.core.client()
             client.setYggPeers(peers.map { it.trim() }.filter { it.isNotEmpty() })
             client.setYggMode(FfiYggMode.EMBEDDED)
@@ -298,7 +298,7 @@ class NetworkSetupModel(
      */
     fun turnOnNostr(relays: List<String>) {
         if (session.isCompanion || relays.isEmpty()) return
-        session.io("Failed to turn nostr on", R.string.error_nostr_settings_failed) {
+        session.setting("Failed to turn nostr on", R.string.error_nostr_settings_failed) {
             val client = session.core.client()
             client.setNostrRelays(relays)
             if (!client.transportEnabled(org.ratatosk.core.FfiTransport.ONION)) {

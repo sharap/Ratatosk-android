@@ -288,7 +288,7 @@ class ChannelsModel(
         rights: FfiChannelRights,
         untilMs: ULong,
     ) {
-        session.io("Failed to set channel right", R.string.channel_right_failed) {
+        session.setting("Failed to set channel right", R.string.channel_right_failed) {
             session.core.client().setChannelRight(chatId, who, rights, untilMs)
             refreshChannelPeople(chatId)
         }
@@ -301,7 +301,7 @@ class ChannelsModel(
     }
 
     override fun setChannelPow(chatId: ByteArray, bits: UInt) {
-        session.io("Failed to set channel pow", R.string.channel_pow_failed) {
+        session.setting("Failed to set channel pow", R.string.channel_pow_failed) {
             session.core.client().setChannelPow(chatId, bits)
         }
     }
@@ -331,14 +331,14 @@ class ChannelsModel(
     }
 
     override fun setSeeding(chatId: ByteArray, mode: FfiSeeding) {
-        session.io("Failed to change seeding", R.string.channel_seeding_failed) {
+        session.setting("Failed to change seeding", R.string.channel_seeding_failed) {
             session.core.client().setSeeding(chatId, mode)
             refreshSeeding(chatId)
         }
     }
 
     override fun setSharingLevel(chatId: ByteArray, level: FfiSharingLevel) {
-        session.io("Failed to set sharing level", R.string.channel_sharing_failed) {
+        session.setting("Failed to set sharing level", R.string.channel_sharing_failed) {
             session.core.client().setSharingLevel(chatId, level)
             refreshSeeding(chatId)
         }

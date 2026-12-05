@@ -69,7 +69,7 @@ class NotifyModel(private val session: SessionContext) : NotifyApi {
 
     override fun setChatNotify(chatId: ByteArray, silent: Boolean, untilMs: ULong) {
         if (session.isCompanion) return
-        session.io("Failed to set chat notify", R.string.notify_failed) {
+        session.setting("Failed to set chat notify", R.string.notify_failed) {
             session.core.client().setChatNotify(chatId, silent, untilMs)
             // Ядро ответит и событием, но экран не должен ждать шину:
             // выключатель обязан встать там, где его нажали.

@@ -283,7 +283,7 @@ class TransportsModel(private val session: SessionContext) : TransportsApi {
     }
 
     override fun setGivingLimits(perPeer: UInt, total: UInt) {
-        session.io("Failed to set giving limits", R.string.giving_limits_failed) {
+        session.setting("Failed to set giving limits", R.string.giving_limits_failed) {
             session.core.client().setGivingLimits(
                 org.ratatosk.core.FfiGivingLimits(perPeer = perPeer, total = total)
             )
@@ -345,7 +345,7 @@ class TransportsModel(private val session: SessionContext) : TransportsApi {
     }
 
     override fun setTransportEnabled(transport: FfiTransport, enabled: Boolean) {
-        session.scope.launch(Dispatchers.IO) {
+        session.scope.launch(session.settingsLane) {
             try {
                 val client = session.core.client()
                 client.setTransportEnabled(transport, enabled)
@@ -391,7 +391,7 @@ class TransportsModel(private val session: SessionContext) : TransportsApi {
     }
 
     override fun clearMailAccount() {
-        session.scope.launch(Dispatchers.IO) {
+        session.scope.launch(session.settingsLane) {
             try {
                 session.core.client().clearMailAccount()
                 refreshTransportStatus()
@@ -415,7 +415,7 @@ class TransportsModel(private val session: SessionContext) : TransportsApi {
 
     override fun setYggMode(mode: FfiYggMode) {
         if (session.isCompanion) return
-        session.scope.launch(Dispatchers.IO) {
+        session.scope.launch(session.settingsLane) {
             try {
                 val client = session.core.client()
                 client.setYggMode(mode)
@@ -434,7 +434,7 @@ class TransportsModel(private val session: SessionContext) : TransportsApi {
 
     override fun setYggKey(keyHex: String) {
         if (session.isCompanion) return
-        session.scope.launch(Dispatchers.IO) {
+        session.scope.launch(session.settingsLane) {
             try {
                 val clean = keyHex.trim().replace(" ", "").replace(":", "")
                 val bytes = if (clean.isEmpty()) byteArrayOf() else clean.hexToByteArray()
@@ -454,7 +454,7 @@ class TransportsModel(private val session: SessionContext) : TransportsApi {
 
     override fun setYggPeers(peers: List<String>) {
         if (session.isCompanion) return
-        session.scope.launch(Dispatchers.IO) {
+        session.scope.launch(session.settingsLane) {
             try {
                 val cleanedPeers = peers.map { it.trim() }.filter { it.isNotEmpty() }
                 val client = session.core.client()
@@ -483,7 +483,7 @@ class TransportsModel(private val session: SessionContext) : TransportsApi {
      */
     override fun setYggMulticast(on: Boolean) {
         if (session.isCompanion) return
-        session.io("Failed to set Yggdrasil multicast", R.string.error_ygg_settings_failed) {
+        session.setting("Failed to set Yggdrasil multicast", R.string.error_ygg_settings_failed) {
             session.core.client().setYggMulticast(on)
             refreshTransportStatus()
         }
@@ -562,7 +562,7 @@ class TransportsModel(private val session: SessionContext) : TransportsApi {
 
     override fun setNostrRelays(relays: List<String>) {
         if (session.isCompanion) return
-        session.scope.launch(Dispatchers.IO) {
+        session.scope.launch(session.settingsLane) {
             try {
                 val cleanedRelays = relays.map { it.trim() }.filter { it.isNotEmpty() }
                 val client = session.core.client()
@@ -581,7 +581,7 @@ class TransportsModel(private val session: SessionContext) : TransportsApi {
 
     override fun setNostrDirect(direct: Boolean) {
         if (session.isCompanion) return
-        session.scope.launch(Dispatchers.IO) {
+        session.scope.launch(session.settingsLane) {
             try {
                 val client = session.core.client()
                 client.setNostrDirect(direct)

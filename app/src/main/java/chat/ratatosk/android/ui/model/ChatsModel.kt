@@ -454,7 +454,7 @@ class ChatsModel(
     }
 
     override fun setReaction(chatId: ByteArray, msgId: ByteArray, emoji: String?) {
-        session.scope.launch(Dispatchers.IO) {
+        session.scope.launch(session.settingsLane) {
             try {
                 if (session.isCompanion) {
                     session.core.companion().setReaction(chatId, msgId, emoji ?: "")

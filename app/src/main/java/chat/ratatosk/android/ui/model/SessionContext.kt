@@ -73,6 +73,31 @@ class SessionContext(
     }
 
     /**
+     * Дорожка для настроек: команд, перезаписывающих в ядре одно и то же.
+     *
+     * **Пул порядок не обещает.** `Dispatchers.IO` держит десятки потоков,
+     * и две команды, пущенные одна за другой, доходят до ядра в любом
+     * порядке. Это не рассуждение: проверка
+     * `twoQuickCommandsReachTheCoreInOrder` ловила переворот два раза
+     * из двадцати — фото ставили, потом снимали, а в ядре оставалось
+     * поставленное. У переключателя ступени то же кончается хуже: ядро
+     * с одним состоянием, галочка с другим, и расходятся они надолго.
+     *
+     * Поэтому настройки идут по одной дорожке и в порядке отправки.
+     *
+     * **Что сюда не отправляют.** Чтения, передачу файлов, выгрузку,
+     * слияние и создание ящика: порядок им безразличен, а очередь
+     * задержала бы их друг за другом — долгий вызов ядра идёт секундами,
+     * и ожидание было бы видно на экране.
+     *
+     * **Что обещано:** вызовы ядра уходят в порядке нажатий. **Чего нет:**
+     * порядка, в котором экран потом перечитает состояние, — перечитывание
+     * возвращается через главный поток и живёт своей жизнью.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val settingsLane = Dispatchers.IO.limitedParallelism(1)
+
+    /**
      * Команда в фоне.
      *
      * [logLabel] — только для журнала; человеку показываются **слова ядра**,
@@ -83,7 +108,21 @@ class SessionContext(
         logLabel: String,
         @StringRes fallback: Int? = null,
         block: suspend () -> Unit,
-    ): Job = scope.launch(Dispatchers.IO) {
+    ): Job = run(Dispatchers.IO, logLabel, fallback, block)
+
+    /** Как [io], но в общей очереди настроек — см. [settingsLane]. */
+    fun setting(
+        logLabel: String,
+        @StringRes fallback: Int? = null,
+        block: suspend () -> Unit,
+    ): Job = run(settingsLane, logLabel, fallback, block)
+
+    private fun run(
+        dispatcher: kotlinx.coroutines.CoroutineDispatcher,
+        logLabel: String,
+        @StringRes fallback: Int?,
+        block: suspend () -> Unit,
+    ): Job = scope.launch(dispatcher) {
         try {
             block()
         } catch (e: kotlinx.coroutines.CancellationException) {
