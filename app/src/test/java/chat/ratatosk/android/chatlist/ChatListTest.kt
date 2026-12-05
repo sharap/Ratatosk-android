@@ -30,7 +30,9 @@ class ChatListTest {
         nostrRelays = emptyList(),
         cardVersion = 0UL,
         addedMs = 0UL,
-        reachability = FfiReachability(emptyList(), null, null),
+        // Текст ожидания §14 этой проверке безразличен: она о том, кто
+        // попал в список и в каком порядке, а не о том, что на карточке.
+        reachability = FfiReachability(emptyList(), null, null, ""),
         directChannel = null,
         anomalies = FfiAnomalies(0UL, 0UL, 0UL, 0UL, 0UL),
     )

@@ -823,6 +823,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_ratatosk_ffi_checksum_func_mail_file_limit_bytes(
     ): Int
+    external fun uniffi_ratatosk_ffi_checksum_func_mail_server_list_refusal_text(
+    ): Int
+    external fun uniffi_ratatosk_ffi_checksum_func_mail_server_source_notice(
+    ): Int
     external fun uniffi_ratatosk_ffi_checksum_func_max_avatar_bytes(
     ): Int
     external fun uniffi_ratatosk_ffi_checksum_func_max_edit_age_ms(
@@ -982,6 +986,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_ratatosk_ffi_checksum_method_ratatoskclient_evict_from_group(
     ): Int
     external fun uniffi_ratatosk_ffi_checksum_method_ratatoskclient_export_history(
+    ): Int
+    external fun uniffi_ratatosk_ffi_checksum_method_ratatoskclient_fetch_mail_servers(
     ): Int
     external fun uniffi_ratatosk_ffi_checksum_method_ratatoskclient_fetch_nostr_relays(
     ): Int
@@ -1386,6 +1392,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_ratatosk_ffi_fn_method_ratatoskclient_export_history(`ptr`: Long,`path`: RustBuffer.ByValue,`scope`: RustBuffer.ByValue,`phrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_ratatosk_ffi_fn_method_ratatoskclient_fetch_mail_servers(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_ratatosk_ffi_fn_method_ratatoskclient_fetch_nostr_relays(`ptr`: Long,`countries`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_ratatosk_ffi_fn_method_ratatoskclient_fetch_ygg_peers(`ptr`: Long,`region`: RustBuffer.ByValue,`country`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1728,6 +1736,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_ratatosk_ffi_fn_func_mail_file_limit_bytes(uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_ratatosk_ffi_fn_func_mail_server_list_refusal_text(`reason`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_ratatosk_ffi_fn_func_mail_server_source_notice(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_ratatosk_ffi_fn_func_max_avatar_bytes(uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     external fun uniffi_ratatosk_ffi_fn_func_max_edit_age_ms(uniffi_out_err: UniffiRustCallStatus, 
@@ -2000,6 +2012,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_ratatosk_ffi_checksum_func_mail_file_limit_bytes() != 51232) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_ratatosk_ffi_checksum_func_mail_server_list_refusal_text() != 64907) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_ratatosk_ffi_checksum_func_mail_server_source_notice() != 9156) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_ratatosk_ffi_checksum_func_max_avatar_bytes() != 56374) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2238,6 +2256,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_ratatosk_ffi_checksum_method_ratatoskclient_export_history() != 10325) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_ratatosk_ffi_checksum_method_ratatoskclient_fetch_mail_servers() != 33888) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_ratatosk_ffi_checksum_method_ratatoskclient_fetch_nostr_relays() != 40778) {
@@ -6414,6 +6435,33 @@ public interface RatatoskClientInterface {
     fun `exportHistory`(`path`: kotlin.String, `scope`: FfiExportScope, `phrase`: kotlin.String?): FfiExported
     
     /**
+     * Приносит публичный перечень chatmail-серверов.
+     *
+     * **Это не настройка.** Перечень приносится, чтобы человек посмотрел
+     * и выбрал; ящик заводит отдельный
+     * [`RatatoskClient::create_mail_account`] по `account_url` выбранного.
+     * Серверов в сборке нет и не будет: сервер видит, какие адреса
+     * переписываются между собой и когда (§14).
+     *
+     * Порядок — как у источника; серверы **не проверены**: жив ли сервер
+     * и заведёт ли он ящик, покажет сама регистрация.
+     *
+     * Вызов блокирующий — до 45 секунд; зовите не с потока окна.
+     *
+     * # Цена, о которой надо сказать до нажатия
+     *
+     * [`mail_server_source_notice`]: адрес источника лежит в сборке —
+     * кого спрашивать, выбрали мы, — и он увидит, что с этого адреса ищут
+     * сервер. Поход идёт через Tor, когда тот поднят, иначе прямо.
+     *
+     * # Errors
+     *
+     * [`RatatoskError::MailServerList`] с причиной; текст к ней —
+     * [`mail_server_list_refusal_text`].
+     */
+    fun `fetchMailServers`(): List<FfiMailServer>
+    
+    /**
      * Приносит реле названной страны, ближние — первыми (0.3, дополнение).
      *
      * **Это не настройка.** Реле приносятся, чтобы человек посмотрел
@@ -8486,6 +8534,45 @@ open class RatatoskClient: Disposable, AutoCloseable, RatatoskClientInterface
         FfiConverterString.lower(`path`),
         FfiConverterTypeFfiExportScope.lower(`scope`),
         FfiConverterOptionalString.lower(`phrase`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Приносит публичный перечень chatmail-серверов.
+     *
+     * **Это не настройка.** Перечень приносится, чтобы человек посмотрел
+     * и выбрал; ящик заводит отдельный
+     * [`RatatoskClient::create_mail_account`] по `account_url` выбранного.
+     * Серверов в сборке нет и не будет: сервер видит, какие адреса
+     * переписываются между собой и когда (§14).
+     *
+     * Порядок — как у источника; серверы **не проверены**: жив ли сервер
+     * и заведёт ли он ящик, покажет сама регистрация.
+     *
+     * Вызов блокирующий — до 45 секунд; зовите не с потока окна.
+     *
+     * # Цена, о которой надо сказать до нажатия
+     *
+     * [`mail_server_source_notice`]: адрес источника лежит в сборке —
+     * кого спрашивать, выбрали мы, — и он увидит, что с этого адреса ищут
+     * сервер. Поход идёт через Tor, когда тот поднят, иначе прямо.
+     *
+     * # Errors
+     *
+     * [`RatatoskError::MailServerList`] с причиной; текст к ней —
+     * [`mail_server_list_refusal_text`].
+     */
+    @Throws(RatatoskException::class)override fun `fetchMailServers`(): List<FfiMailServer> {
+            return FfiConverterSequenceTypeFfiMailServer.lift(
+    callWithHandle {
+    uniffiRustCallWithError(RatatoskException) { _status ->
+    UniffiLib.uniffi_ratatosk_ffi_fn_method_ratatoskclient_fetch_mail_servers(
+        it,
+        _status)
 }
     }
     )
@@ -15021,6 +15108,71 @@ public object FfiConverterTypeFfiMailAccount: FfiConverterRustBuffer<FfiMailAcco
 
 
 /**
+ * Сервер из публичного перечня chatmail.
+ *
+ * **Это ещё не настройка.** Ящик заводится отдельным
+ * [`RatatoskClient::create_mail_account`] по ссылке `account_url`,
+ * и только когда человек выбрал сервер сам: сервер видит, какие адреса
+ * переписываются между собой и когда (§14), и выбирать его за человека
+ * нельзя.
+ */
+data class FfiMailServer (
+    /**
+     * Имя сервера: `nine.testrun.org`.
+     */
+    val `host`: kotlin.String
+    , 
+    /**
+     * Что о сервере сказано в перечне — словами его составителей, как
+     * есть (сегодня по-английски): где стоит, на кого рассчитан. Бывает
+     * пустым. **Никем не проверено**, и показывать его надо простым
+     * текстом: он чужой.
+     */
+    val `note`: kotlin.String
+    , 
+    /**
+     * Готовая ссылка для [`RatatoskClient::create_mail_account`]:
+     * `https://имя/new`. Собирать её клиенту самому не надо.
+     */
+    val `accountUrl`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiMailServer: FfiConverterRustBuffer<FfiMailServer> {
+    override fun read(buf: ByteBuffer): FfiMailServer {
+        return FfiMailServer(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiMailServer) = (
+            FfiConverterString.allocationSize(value.`host`) +
+            FfiConverterString.allocationSize(value.`note`) +
+            FfiConverterString.allocationSize(value.`accountUrl`)
+    )
+
+    override fun write(value: FfiMailServer, buf: ByteBuffer) {
+            FfiConverterString.write(value.`host`, buf)
+            FfiConverterString.write(value.`note`, buf)
+            FfiConverterString.write(value.`accountUrl`, buf)
+    }
+}
+
+
+
+/**
  * Состояние почты целиком — то, что рисуется на экране настроек.
  *
  * Запросом, а не только событиями, и это не удобство. События существуют
@@ -15825,6 +15977,15 @@ data class FfiReachability (
      * переключатель, и человек может это сделать сам.
      */
     val `rising`: FfiTransport?
+    , 
+    /**
+     * Что сказать человеку про ждущее сообщение этому контакту (§14).
+     *
+     * Готовая строка, а не признак: выбор между «его нет в сети» и «он
+     * рядом, но дозвониться не выходит» — решение, а решения остаются
+     * ниже границы (§13.3). Клиенту остаётся нарисовать.
+     */
+    val `waitingNotice`: kotlin.String
     
 ){
     
@@ -15844,19 +16005,22 @@ public object FfiConverterTypeFfiReachability: FfiConverterRustBuffer<FfiReachab
             FfiConverterSequenceTypeFfiRung.read(buf),
             FfiConverterOptionalTypeFfiTransport.read(buf),
             FfiConverterOptionalTypeFfiTransport.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
     override fun allocationSize(value: FfiReachability) = (
             FfiConverterSequenceTypeFfiRung.allocationSize(value.`rungs`) +
             FfiConverterOptionalTypeFfiTransport.allocationSize(value.`route`) +
-            FfiConverterOptionalTypeFfiTransport.allocationSize(value.`rising`)
+            FfiConverterOptionalTypeFfiTransport.allocationSize(value.`rising`) +
+            FfiConverterString.allocationSize(value.`waitingNotice`)
     )
 
     override fun write(value: FfiReachability, buf: ByteBuffer) {
             FfiConverterSequenceTypeFfiRung.write(value.`rungs`, buf)
             FfiConverterOptionalTypeFfiTransport.write(value.`route`, buf)
             FfiConverterOptionalTypeFfiTransport.write(value.`rising`, buf)
+            FfiConverterString.write(value.`waitingNotice`, buf)
     }
 }
 
@@ -16023,6 +16187,16 @@ data class FfiRung (
      * Годится прямо сейчас — все три признака сразу.
      */
     val `usable`: kotlin.Boolean
+    , 
+    /**
+     * Ехать есть куда, но первым шагом должен быть **его** набор (0.4.3).
+     *
+     * Четвёртый признак, и чинится он ничем: это не выключатель, не время
+     * и не карточка, а чужой контроллер, который мы набрать не можем.
+     * Ступень при этом годна — принятый канал работает, — и показывать
+     * это надо спокойно: не «связи нет», а «ответит, когда заговорит сам».
+     */
+    val `awaitsTheirDial`: kotlin.Boolean
     
 ){
     
@@ -16044,6 +16218,7 @@ public object FfiConverterTypeFfiRung: FfiConverterRustBuffer<FfiRung> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -16052,7 +16227,8 @@ public object FfiConverterTypeFfiRung: FfiConverterRustBuffer<FfiRung> {
             FfiConverterBoolean.allocationSize(value.`enabled`) +
             FfiConverterBoolean.allocationSize(value.`ready`) +
             FfiConverterBoolean.allocationSize(value.`addressable`) +
-            FfiConverterBoolean.allocationSize(value.`usable`)
+            FfiConverterBoolean.allocationSize(value.`usable`) +
+            FfiConverterBoolean.allocationSize(value.`awaitsTheirDial`)
     )
 
     override fun write(value: FfiRung, buf: ByteBuffer) {
@@ -16061,6 +16237,7 @@ public object FfiConverterTypeFfiRung: FfiConverterRustBuffer<FfiRung> {
             FfiConverterBoolean.write(value.`ready`, buf)
             FfiConverterBoolean.write(value.`addressable`, buf)
             FfiConverterBoolean.write(value.`usable`, buf)
+            FfiConverterBoolean.write(value.`awaitsTheirDial`, buf)
     }
 }
 
@@ -18546,6 +18723,37 @@ sealed class FfiEvent {
     }
     
     /**
+     * Собеседник здоровается впустую: наши ответы до него не доходят (0.4.3).
+     *
+     * Повтор первого шага приходит теми же байтами, мы на него отвечаем —
+     * и он здоровается снова. Значит сломан его приём, а не наш, и с этой
+     * стороны не чинится ничем. Текст едет готовым (§13.3): совет зависит
+     * от ступени, а решать это клиенту незачем.
+     *
+     * Показывать стоит там же, где состояние связи с человеком, и **один
+     * раз**: ядро само молчит до тех пор, пока счёт не начнётся заново.
+     */
+    data class PeerCannotHearUs(
+        /**
+         * Кто здоровается впустую.
+         */
+        val `peerIk`: kotlin.ByteArray, 
+        /**
+         * По какой ступени.
+         */
+        val `via`: org.ratatosk.core.FfiTransport, 
+        /**
+         * Что сказать человеку (§14).
+         */
+        val `notice`: kotlin.String) : FfiEvent()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
      * Вход на почтовый сервер не удался (§5.3, §14).
      *
      * Отдельно от [`FfiEvent::MailAccountFailed`], потому что беды разные
@@ -18819,24 +19027,29 @@ public object FfiConverterTypeFfiEvent : FfiConverterRustBuffer<FfiEvent>{
             35 -> FfiEvent.MailAccountFailed(
                 FfiConverterString.read(buf),
                 )
-            36 -> FfiEvent.MailLoginFailed(
+            36 -> FfiEvent.PeerCannotHearUs(
+                FfiConverterByteArray.read(buf),
+                FfiConverterTypeFfiTransport.read(buf),
                 FfiConverterString.read(buf),
                 )
-            37 -> FfiEvent.MailLimits(
+            37 -> FfiEvent.MailLoginFailed(
+                FfiConverterString.read(buf),
+                )
+            38 -> FfiEvent.MailLimits(
                 FfiConverterOptionalULong.read(buf),
                 FfiConverterOptionalULong.read(buf),
                 FfiConverterOptionalULong.read(buf),
                 FfiConverterBoolean.read(buf),
                 FfiConverterBoolean.read(buf),
                 )
-            38 -> FfiEvent.PairingReady(
+            39 -> FfiEvent.PairingReady(
                 FfiConverterByteArray.read(buf),
                 FfiConverterString.read(buf),
                 )
-            39 -> FfiEvent.PairingRevoked(
+            40 -> FfiEvent.PairingRevoked(
                 FfiConverterByteArray.read(buf),
                 )
-            40 -> FfiEvent.DeviceLink(
+            41 -> FfiEvent.DeviceLink(
                 FfiConverterByteArray.read(buf),
                 FfiConverterBoolean.read(buf),
                 )
@@ -19122,6 +19335,15 @@ public object FfiConverterTypeFfiEvent : FfiConverterRustBuffer<FfiEvent>{
                 + FfiConverterString.allocationSize(value.`reason`)
             )
         }
+        is FfiEvent.PeerCannotHearUs -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterByteArray.allocationSize(value.`peerIk`)
+                + FfiConverterTypeFfiTransport.allocationSize(value.`via`)
+                + FfiConverterString.allocationSize(value.`notice`)
+            )
+        }
         is FfiEvent.MailLoginFailed -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
@@ -19374,13 +19596,20 @@ public object FfiConverterTypeFfiEvent : FfiConverterRustBuffer<FfiEvent>{
                 FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
-            is FfiEvent.MailLoginFailed -> {
+            is FfiEvent.PeerCannotHearUs -> {
                 buf.putInt(36)
+                FfiConverterByteArray.write(value.`peerIk`, buf)
+                FfiConverterTypeFfiTransport.write(value.`via`, buf)
+                FfiConverterString.write(value.`notice`, buf)
+                Unit
+            }
+            is FfiEvent.MailLoginFailed -> {
+                buf.putInt(37)
                 FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
             is FfiEvent.MailLimits -> {
-                buf.putInt(37)
+                buf.putInt(38)
                 FfiConverterOptionalULong.write(value.`letterBytes`, buf)
                 FfiConverterOptionalULong.write(value.`mailboxUsed`, buf)
                 FfiConverterOptionalULong.write(value.`mailboxLimit`, buf)
@@ -19389,18 +19618,18 @@ public object FfiConverterTypeFfiEvent : FfiConverterRustBuffer<FfiEvent>{
                 Unit
             }
             is FfiEvent.PairingReady -> {
-                buf.putInt(38)
+                buf.putInt(39)
                 FfiConverterByteArray.write(value.`deviceId`, buf)
                 FfiConverterString.write(value.`uri`, buf)
                 Unit
             }
             is FfiEvent.PairingRevoked -> {
-                buf.putInt(39)
+                buf.putInt(40)
                 FfiConverterByteArray.write(value.`deviceId`, buf)
                 Unit
             }
             is FfiEvent.DeviceLink -> {
-                buf.putInt(40)
+                buf.putInt(41)
                 FfiConverterByteArray.write(value.`deviceId`, buf)
                 FfiConverterBoolean.write(value.`connected`, buf)
                 Unit
@@ -19509,7 +19738,16 @@ enum class FfiFileWaitReason {
      * не ускоряет. Показывать такой файл зависшим нельзя — он движется,
      * просто не сейчас.
      */
-    QUEUED;
+    QUEUED,
+    /**
+     * Эта передача замолчала и сама уступила ступень.
+     *
+     * Не то же, что [`FfiFileWaitReason::Queued`]: там ступень занял
+     * кто-то другой, а здесь её занимал этот файл и отпустил, не дождав
+     * кусков. Очередь при этом бывает пуста, и текст про «другие файлы»
+     * был бы неправдой.
+     */
+    STALLED;
 
     
 
@@ -19531,6 +19769,56 @@ public object FfiConverterTypeFfiFileWaitReason: FfiConverterRustBuffer<FfiFileW
     override fun allocationSize(value: FfiFileWaitReason) = 4UL
 
     override fun write(value: FfiFileWaitReason, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * Почему не приехал перечень chatmail-серверов.
+ *
+ * Зеркало `ratatosk_proto::mail::MailServerListError`: через границу едет
+ * то, что рисуют, а не внутренний тип.
+ */
+
+enum class FfiMailServerListRefusal {
+    
+    /**
+     * Почтовой ступени в этой сборке нет.
+     */
+    NOT_IN_THIS_BUILD,
+    /**
+     * Источник не ответил. Повторить позже или назвать сервер самому.
+     */
+    SOURCE_SILENT,
+    /**
+     * Ответ пришёл, а серверов в нём нет: разметка источника могла измениться.
+     */
+    FORMAT_CHANGED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiMailServerListRefusal: FfiConverterRustBuffer<FfiMailServerListRefusal> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiMailServerListRefusal.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiMailServerListRefusal) = 4UL
+
+    override fun write(value: FfiMailServerListRefusal, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -20129,6 +20417,26 @@ sealed class RatatoskException: kotlin.Exception() {
     }
     
     /**
+     * Поход за перечнем chatmail-серверов не удался.
+     *
+     * Отдельно от [`RatatoskError::Internal`] по той же причине, что
+     * и два соседних отказа: человеку есть что сделать — повторить позже
+     * или назвать сервер самому.
+     *
+     * Текст к причине — [`mail_server_list_refusal_text`].
+     */
+    class MailServerList(
+        
+        /**
+         * Что именно не дало перечню приехать.
+         */
+        val `reason`: FfiMailServerListRefusal
+        ) : RatatoskException() {
+        override val message
+            get() = "reason=${ `reason` }"
+    }
+    
+    /**
      * Внутренняя ошибка.
      */
     class Internal(
@@ -20174,7 +20482,10 @@ public object FfiConverterTypeRatatoskError : FfiConverterRustBuffer<RatatoskExc
             5 -> RatatoskException.RelayList(
                 FfiConverterTypeFfiRelayListRefusal.read(buf),
                 )
-            6 -> RatatoskException.Internal(
+            6 -> RatatoskException.MailServerList(
+                FfiConverterTypeFfiMailServerListRefusal.read(buf),
+                )
+            7 -> RatatoskException.Internal(
                 FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
@@ -20206,6 +20517,11 @@ public object FfiConverterTypeRatatoskError : FfiConverterRustBuffer<RatatoskExc
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
                 + FfiConverterTypeFfiRelayListRefusal.allocationSize(value.`reason`)
+            )
+            is RatatoskException.MailServerList -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypeFfiMailServerListRefusal.allocationSize(value.`reason`)
             )
             is RatatoskException.Internal -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
@@ -20241,8 +20557,13 @@ public object FfiConverterTypeRatatoskError : FfiConverterRustBuffer<RatatoskExc
                 FfiConverterTypeFfiRelayListRefusal.write(value.`reason`, buf)
                 Unit
             }
-            is RatatoskException.Internal -> {
+            is RatatoskException.MailServerList -> {
                 buf.putInt(6)
+                FfiConverterTypeFfiMailServerListRefusal.write(value.`reason`, buf)
+                Unit
+            }
+            is RatatoskException.Internal -> {
+                buf.putInt(7)
                 FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
@@ -21309,6 +21630,34 @@ public object FfiConverterSequenceTypeFfiGroupMember: FfiConverterRustBuffer<Lis
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFfiMailServer: FfiConverterRustBuffer<List<FfiMailServer>> {
+    override fun read(buf: ByteBuffer): List<FfiMailServer> {
+        val len = buf.getInt()
+        return List<FfiMailServer>(len) {
+            FfiConverterTypeFfiMailServer.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiMailServer>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiMailServer.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiMailServer>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiMailServer.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFfiMessage: FfiConverterRustBuffer<List<FfiMessage>> {
     override fun read(buf: ByteBuffer): List<FfiMessage> {
         val len = buf.getInt()
@@ -22042,6 +22391,33 @@ public object FfiConverterSequenceTypeFfiYggPeer: FfiConverterRustBuffer<List<Ff
             return FfiConverterULong.lift(
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_ratatosk_ffi_fn_func_mail_file_limit_bytes(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * Текст к причине отказа похода за перечнем chatmail-серверов.
+         */ fun `mailServerListRefusalText`(`reason`: FfiMailServerListRefusal): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_ratatosk_ffi_fn_func_mail_server_list_refusal_text(
+    
+        
+        FfiConverterTypeFfiMailServerListRefusal.lower(`reason`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Чем платят за поход за перечнем chatmail-серверов; показать **до** нажатия.
+         */ fun `mailServerSourceNotice`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_ratatosk_ffi_fn_func_mail_server_source_notice(
     
         _status)
 }

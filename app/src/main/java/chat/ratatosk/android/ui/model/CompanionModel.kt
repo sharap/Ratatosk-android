@@ -194,7 +194,15 @@ class CompanionModel(
                         nostrRelays = emptyList(),
                         cardVersion = 0UL,
                         addedMs = 0UL,
-                        reachability = FfiReachability(emptyList(), null, null),
+                        reachability = FfiReachability(
+                            emptyList(),
+                            null,
+                            null,
+                            // Компаньон о ступенях телефона не знает ничего:
+                            // раскладка у него пустая, и текст §14 остаётся
+                            // общим. Выбирать его тут нечем и нечему.
+                            org.ratatosk.core.waitingNotice()
+                        ),
                         directChannel = null,
                         anomalies = FfiAnomalies(0UL, 0UL, 0UL, 0UL, 0UL)
                     )
@@ -401,7 +409,15 @@ class CompanionModel(
             nostrRelays = emptyList(),
             cardVersion = 0UL,
             addedMs = 0UL,
-            reachability = FfiReachability(emptyList(), null, null),
+            reachability = FfiReachability(
+                emptyList(),
+                null,
+                null,
+                // Компаньон о ступенях телефона не знает ничего:
+                // раскладка у него пустая, и текст §14 остаётся
+                // общим. Выбирать его тут нечем и нечему.
+                org.ratatosk.core.waitingNotice()
+            ),
             directChannel = null,
             anomalies = FfiAnomalies(0UL, 0UL, 0UL, 0UL, 0UL)
         )
