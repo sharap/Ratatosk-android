@@ -184,8 +184,8 @@ android {
         // Код версии растёт с каждой выкладкой — иначе обновление не
         // встанет поверх установленного. Имя версии человеческое: до 1.0
         // приложению ещё идти.
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
